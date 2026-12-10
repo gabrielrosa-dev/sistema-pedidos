@@ -9,8 +9,11 @@
     const enableNotificationsButton = document.getElementById('enable-notifications-button');
     const notificationSetupMessage = document.getElementById('notification-setup-message');
     const filterForm = document.getElementById('sales-filter-form');
+    const salesPeriodForm = document.getElementById('sales-period-form');
+    const salesPeriodMessage = document.getElementById('sales-period-message');
     const salesPeriodList = document.getElementById('sales-period-list');
     const salesHistoryPeriod = document.getElementById('sales-history-period');
+    const salesMirrorButton = document.getElementById('sales-mirror-button');
     const tableBody = document.getElementById('sales-table-body');
     const emptyState = document.getElementById('sales-empty-state');
     const inventoryList = document.getElementById('inventory-list');
@@ -30,8 +33,11 @@
     let inventoryProducts = [];
     let catalogImportPlan = null;
     let importedCatalogActive = false;
-    let selectedPeriod = currentSalesPeriod();
+    let selectedPeriod = null;
     let salesRequestId = 0;
+    let appliedSalesFilters = null;
+    let salesMirrorPending = false;
+    let salesMirrorRequestId = 0;
 
     function setMessage(element, message, isError) {
         element.textContent = message;
@@ -51,21 +57,10 @@
         }).format(new Date(value));
     }
 
-    function currentSalesPeriod() {
-        const parts = new Intl.DateTimeFormat('en-CA', {
-            year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'America/Sao_Paulo'
-        }).formatToParts(new Date()).reduce((result, part) => {
-            result[part.type] = part.value;
-            return result;
-        }, {});
-        const date = new Date(Date.UTC(Number(parts.year), Number(parts.month) - 1 + (Number(parts.day) >= 11 ? 1 : 0), 1));
-        return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
-    }
-
-    function salesPeriodDetails(key) {
+    function salesPeriodDetails(key, range) {
         const [year, month] = key.split('-').map(Number);
-        const start = new Date(Date.UTC(year, month - 2, 11));
-        const end = new Date(Date.UTC(year, month - 1, 10));
+        const start = range ? new Date(`${range.startDate}T00:00:00Z`) : new Date(Date.UTC(year, month - 2, 11));
+        const end = range ? new Date(`${range.endDate}T00:00:00Z`) : new Date(Date.UTC(year, month - 1, 10));
         const dateKey = date => date.toISOString().slice(0, 10);
         const dateLabel = date => new Intl.DateTimeFormat('pt-BR', { timeZone: 'UTC' }).format(date);
         const monthLabel = new Intl.DateTimeFormat('pt-BR', {
@@ -79,14 +74,14 @@
         };
     }
 
-    function renderSalesPeriods(periods) {
+    function renderSalesPeriods(periods, currentRange, selectedRange) {
         const summaries = new Map(periods.map(period => [period.key, period]));
-        [currentSalesPeriod(), selectedPeriod].forEach(key => {
-            if (!summaries.has(key)) summaries.set(key, { key, grossTotal: 0, commissionTotal: 0 });
+        [currentRange, selectedRange].forEach(range => {
+            if (!summaries.has(range.key)) summaries.set(range.key, { ...range, grossTotal: 0, commissionTotal: 0 });
         });
         salesPeriodList.replaceChildren();
         Array.from(summaries.values()).sort((a, b) => b.key.localeCompare(a.key)).forEach(period => {
-            const details = salesPeriodDetails(period.key);
+            const details = salesPeriodDetails(period.key, period);
             const button = document.createElement('button');
             button.type = 'button';
             button.className = 'sales-period-button';
@@ -104,6 +99,7 @@
                 selectedPeriod = period.key;
                 currentPage = 0;
                 filterForm.reset();
+                setMessage(salesPeriodMessage, '', false);
                 loadSales();
             });
             salesPeriodList.appendChild(button);
@@ -125,6 +121,108 @@
             '"': '&quot;',
             "'": '&#039;'
         }[character]));
+    }
+
+    function updateSalesMirrorButton() {
+        salesMirrorButton.disabled = !appliedSalesFilters || salesMirrorPending;
+    }
+
+    function buildSalesMirrorHtml(result, filters) {
+        const period = salesPeriodDetails(result.selectedPeriod.key, result.selectedPeriod);
+        const filterLabels = [];
+        const dateLabel = value => value.split('-').reverse().join('/');
+        if (filters.startDate) filterLabels.push(`Data inicial: ${dateLabel(filters.startDate)}`);
+        if (filters.endDate) filterLabels.push(`Data final: ${dateLabel(filters.endDate)}`);
+        if (filters.search) filterLabels.push(`Cliente: ${filters.search}`);
+        const rows = result.sales.map(sale => `<tr>
+            <td>${escapeHtml(formatDate(sale.soldAt))}</td>
+            <td>${escapeHtml(sale.companyName || 'Não informada')}</td>
+            <td>${escapeHtml(sale.cnpj)}</td>
+            <td class="number">${formatMoney(sale.total)}</td>
+        </tr>`).join('') || '<tr><td colspan="4">Nenhum pedido encontrado com esses filtros.</td></tr>';
+        return `<!DOCTYPE html>
+            <html lang="pt-BR">
+            <head>
+                <meta charset="UTF-8">
+                <meta name="viewport" content="width=device-width, initial-scale=1">
+                <title>Espelho do histórico de pedidos</title>
+                <style>
+                    * { box-sizing: border-box; }
+                    body { margin: 0; padding: 32px 16px; background: #f1f5fb; color: #17243a; font: 14px/1.5 Arial, sans-serif; }
+                    main { max-width: 1000px; margin: auto; padding: 32px; border: 1px solid #dbe3ee; border-radius: 12px; background: #fff; }
+                    h1 { margin: 0; color: #172554; font-size: 24px; }
+                    .details { color: #475569; overflow-wrap: anywhere; }
+                    table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+                    th, td { padding: 10px 8px; border-bottom: 1px solid #e2e8f0; text-align: left; overflow-wrap: anywhere; }
+                    th { background: #f8fafc; color: #64748b; font-size: 11px; text-transform: uppercase; }
+                    th:nth-child(1) { width: 19%; } th:nth-child(2) { width: 39%; }
+                    th:nth-child(3) { width: 23%; } th:nth-child(4) { width: 19%; }
+                    .number { text-align: right; }
+                    tfoot td { font-weight: bold; }
+                    .note { color: #64748b; font-size: 12px; }
+                    .print-button { display: block; margin: 22px auto 0; padding: 11px 18px; border: 0; border-radius: 8px; background: #2f6fed; color: #fff; cursor: pointer; font-weight: bold; }
+                    @media (max-width: 540px) { body { padding: 0; background: #fff; } main { padding: 20px 10px; border: 0; } th, td { padding: 8px 3px; font-size: 10px; } th { font-size: 9px; } }
+                    @media print { body { padding: 0; background: #fff; } main { max-width: none; padding: 0; border: 0; } .print-button { display: none; } thead { display: table-header-group; } tr { break-inside: avoid; } }
+                </style>
+            </head>
+            <body>
+                <main>
+                    <h1>Espelho do histórico de pedidos</h1>
+                    <p class="details">Período: ${escapeHtml(period.range)}<br>
+                    Filtros aplicados: ${escapeHtml(filterLabels.join(' | ') || 'Nenhum')}</p>
+                    <table>
+                        <thead><tr><th>Data da venda</th><th>Nome</th><th>CNPJ</th><th class="number">Valor da venda</th></tr></thead>
+                        <tbody>${rows}</tbody>
+                        <tfoot><tr><td colspan="3">Total de ${Number(result.saleCount).toLocaleString('pt-BR')} pedido(s)</td><td class="number">${formatMoney(result.grossTotal)}</td></tr></tfoot>
+                    </table>
+                    <p class="note">Pedidos enviados pelo catálogo; este documento não é comprovante de pagamento ou faturamento.</p>
+                    <button class="print-button" type="button" onclick="window.print()">Imprimir / Salvar como PDF</button>
+                </main>
+            </body>
+            </html>`;
+    }
+
+    async function openSalesMirror() {
+        if (!appliedSalesFilters || salesMirrorPending) return;
+        const mirrorWindow = window.open('', '_blank');
+        if (!mirrorWindow) {
+            setMessage(dataMessage, 'O navegador bloqueou a janela do espelho. Permita pop-ups para este site e tente novamente.', true);
+            return;
+        }
+        mirrorWindow.opener = null;
+        mirrorWindow.document.title = 'Preparando espelho';
+        mirrorWindow.document.body.textContent = 'Carregando o histórico de pedidos...';
+        const filters = { ...appliedSalesFilters };
+        const requestId = ++salesMirrorRequestId;
+        salesMirrorPending = true;
+        updateSalesMirrorButton();
+        try {
+            const result = await sheets.fetchSalesMirror(filters);
+            if (requestId !== salesMirrorRequestId) {
+                mirrorWindow.close();
+                return;
+            }
+            if (!result || !result.selectedPeriod || !Array.isArray(result.sales)
+                || !Number.isInteger(result.saleCount) || result.saleCount !== result.sales.length
+                || !Number.isFinite(result.grossTotal)) {
+                throw new Error('O serviço retornou um histórico incompleto. Atualize e publique o Apps Script.');
+            }
+            if (mirrorWindow.closed) {
+                setMessage(dataMessage, 'A janela do espelho foi fechada antes de concluir o carregamento.', true);
+                return;
+            }
+            const mirrorHtml = buildSalesMirrorHtml(result, filters);
+            const mirrorUrl = URL.createObjectURL(new Blob([mirrorHtml], { type: 'text/html;charset=utf-8' }));
+            mirrorWindow.addEventListener('load', () => URL.revokeObjectURL(mirrorUrl), { once: true });
+            window.setTimeout(() => URL.revokeObjectURL(mirrorUrl), 60000);
+            mirrorWindow.location.replace(mirrorUrl);
+        } catch (error) {
+            mirrorWindow.close();
+            setMessage(dataMessage, `Não foi possível gerar o espelho: ${error.message}`, true);
+        } finally {
+            salesMirrorPending = false;
+            updateSalesMirrorButton();
+        }
     }
 
     function openOrderMirror(sale) {
@@ -364,7 +462,7 @@
             await sheets.updateSale(editingSale.id, items);
             saleEditor.close();
             await loadSales();
-            setMessage(dataMessage, 'Pedido atualizado; valor e comissão de 5% recalculados.', false);
+            setMessage(dataMessage, 'Pedido atualizado; valor e comissão recalculados.', false);
         } catch (error) {
             setMessage(saleEditorMessage, `Não foi possível atualizar o pedido: ${error.message}`, true);
         } finally {
@@ -396,7 +494,7 @@
     function showDashboard(profile) {
         loginPanel.hidden = true;
         dashboard.hidden = false;
-        selectedPeriod = currentSalesPeriod();
+        selectedPeriod = null;
         currentPage = 0;
         filterForm.reset();
         document.getElementById('admin-display-name').textContent = profile.displayName;
@@ -988,8 +1086,8 @@
 
     async function loadSales() {
         const requestId = ++salesRequestId;
-        const period = salesPeriodDetails(selectedPeriod);
-        salesHistoryPeriod.textContent = `Histórico: ${period.range}`;
+        appliedSalesFilters = null;
+        updateSalesMirrorButton();
         setMessage(dataMessage, 'Carregando vendas...', false);
         tableBody.replaceChildren();
         emptyState.hidden = true;
@@ -997,21 +1095,27 @@
         const filters = {
             startDate: document.getElementById('filter-start-date').value || '',
             endDate: document.getElementById('filter-end-date').value || '',
-            periodStart: period.startDate,
-            periodEnd: period.endDate,
+            periodKey: selectedPeriod || 'current',
             search: document.getElementById('filter-search').value.trim()
         };
 
         try {
             const result = await sheets.fetchSales(filters, currentPage, pageSize);
             if (requestId !== salesRequestId) return;
-            if (!result.overall || !Array.isArray(result.periods)) {
+            if (!result.overall || !Array.isArray(result.periods) || !result.selectedPeriod || !result.currentPeriod) {
                 throw new Error('Atualize e publique a nova versão do Apps Script para carregar os períodos.');
             }
-            document.getElementById('summary-count').textContent = Number(result.overall.saleCount).toLocaleString('pt-BR');
-            document.getElementById('summary-total').textContent = formatMoney(result.overall.grossTotal);
-            document.getElementById('summary-commission').textContent = formatMoney(result.overall.commissionTotal);
-            renderSalesPeriods(result.periods);
+            selectedPeriod = result.selectedPeriod.key;
+            appliedSalesFilters = { ...filters, periodKey: selectedPeriod };
+            updateSalesMirrorButton();
+            const period = salesPeriodDetails(selectedPeriod, result.selectedPeriod);
+            salesHistoryPeriod.textContent = `Histórico: ${period.range}`;
+            document.getElementById('period-start-date').value = result.selectedPeriod.startDate;
+            document.getElementById('period-end-date').value = result.selectedPeriod.endDate;
+            document.getElementById('summary-count').textContent = Number(result.saleCount).toLocaleString('pt-BR');
+            document.getElementById('summary-total').textContent = formatMoney(result.grossTotal);
+            document.getElementById('summary-commission').textContent = formatMoney(result.commissionTotal);
+            renderSalesPeriods(result.periods, result.currentPeriod, result.selectedPeriod);
             resultCount = result.saleCount;
             result.sales.forEach(sale => {
                 const row = document.createElement('tr');
@@ -1099,6 +1203,30 @@
         loadSales();
     });
 
+    salesMirrorButton.addEventListener('click', openSalesMirror);
+
+    salesPeriodForm.addEventListener('submit', async event => {
+        event.preventDefault();
+        if (!selectedPeriod) return;
+        const button = document.getElementById('save-period-button');
+        button.disabled = true;
+        setMessage(salesPeriodMessage, 'Salvando período...', false);
+        try {
+            await sheets.saveSalesPeriod(
+                selectedPeriod,
+                document.getElementById('period-start-date').value,
+                document.getElementById('period-end-date').value
+            );
+            currentPage = 0;
+            await loadSales();
+            setMessage(salesPeriodMessage, 'Período salvo. Os períodos vizinhos foram ajustados.', false);
+        } catch (error) {
+            setMessage(salesPeriodMessage, `Não foi possível salvar o período: ${error.message}`, true);
+        } finally {
+            button.disabled = false;
+        }
+    });
+
     inventorySearch.addEventListener('input', renderInventory);
     inventoryFilter.addEventListener('change', renderInventory);
 
@@ -1123,6 +1251,9 @@
         try {
             await sheets.logout();
             salesRequestId += 1;
+            salesMirrorRequestId += 1;
+            appliedSalesFilters = null;
+            updateSalesMirrorButton();
             dashboard.hidden = true;
             loginPanel.hidden = false;
             setMessage(loginMessage, 'Você saiu do painel.', false);

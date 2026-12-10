@@ -39,10 +39,14 @@
 .sales-period-button strong { color: #172554; font-size: 1rem; text-transform: capitalize; }
 .sales-period-button small { color: #64748b; font-size: .74rem; }
 .sales-history-title { margin-top: 20px; }
+.sales-history-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.sales-history-heading .sales-history-title { margin: 0; }
+.sales-mirror-hint { margin: 8px 0 12px; color: #64748b; font-size: .82rem; }
 .admin-filters { display: grid; grid-template-columns: 1fr 1fr minmax(220px, 2fr) auto auto; align-items: end; gap: 12px; margin-bottom: 18px; padding: 17px; border: 1px solid #e0e7f1; border-radius: 14px; background: #fff; box-shadow: 0 8px 24px rgba(15,23,42,.04); }
 .admin-filters label { min-width: 0; }
 .admin-filters input { display: block; margin: 6px 0 0; }
 .admin-filters button { margin-bottom: 9px; }
+.sales-period-editor { grid-template-columns: repeat(2, minmax(0, 1fr)) auto; margin: 14px 0 8px; }
 .admin-summary-grid { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 14px; margin: 18px 0; }
 .admin-summary-card { display: flex; min-height: 112px; flex-direction: column; justify-content: space-between; padding: 18px 20px; border: 1px solid #e0e7f1; border-radius: 14px; background: #fff; box-shadow: 0 8px 24px rgba(15,23,42,.04); }
 .admin-summary-card span { color: #64748b; font-size: .8rem; font-weight: 800; }
@@ -116,7 +120,7 @@
 @media (max-width: 760px) {
     .admin-main { margin-top: 24px; }
     .admin-dashboard-heading { align-items: flex-start; flex-direction: column; }
-    .admin-filters { grid-template-columns: repeat(2, minmax(0,1fr)); }
+    .admin-filters, .sales-period-editor { grid-template-columns: repeat(2, minmax(0,1fr)); }
     .admin-search-filter { grid-column: 1 / -1; }
     .admin-summary-grid { grid-template-columns: 1fr; gap: 9px; }
     .admin-summary-card { min-height: 90px; }
@@ -131,7 +135,7 @@
     .admin-catalog-link { font-size: .72rem; }
     .admin-main { width: calc(100% - 24px); }
     .admin-login-card { padding: 24px 19px; }
-    .admin-filters { grid-template-columns: 1fr; padding: 14px; }
+    .admin-filters, .sales-period-editor { grid-template-columns: 1fr; padding: 14px; }
     .admin-search-filter { grid-column: auto; }
     .admin-filters button { margin-bottom: 0; }
     .inventory-toolbar { grid-template-columns: 1fr; }

@@ -97,6 +97,13 @@
             page,
             pageSize
         }),
+        fetchSalesMirror: filters => request('salesMirror', {
+            token: getToken(),
+            filters
+        }),
+        saveSalesPeriod: (periodKey, startDate, endDate) => request('saveSalesPeriod', {
+            token: getToken(), periodKey, startDate, endDate
+        }),
         syncProductAvailability: products => request('syncAvailability', { products }),
         importCatalog: products => request('importCatalog', {
             token: getToken(),

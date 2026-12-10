@@ -6,13 +6,19 @@ const AVAILABILITY_BASE_HEADERS = ['ID', 'Produto', 'Disponível', 'Preço'];
 const LEGACY_AVAILABILITY_HEADERS = ['ID', 'Produto', 'Disponível'];
 const CATALOG_IMPORT_ACTIVE_PROPERTY = 'CATALOG_IMPORT_ACTIVE';
 const GABRIEL_FCM_TOKEN_PROPERTY = 'GABRIEL_FCM_DEVICE_TOKEN';
+const SALES_PERIOD_ENDS_PROPERTY = 'SALES_PERIOD_ENDS';
+const COMMISSION_MIGRATION_PROPERTY = 'COMMISSION_4_PERCENT_MIGRATION_V1';
+const REDUCED_COMMISSION_CNPJS = [
+    '66584034000189', '04373548000138', '21683190000169',
+    '11966891000151', '18312883000130'
+];
 const SALES_BASE_HEADERS = [
     'ID',
     'Administrador',
     'CNPJ',
     'Data do envio',
     'Valor da venda',
-    'Comissão (5%)',
+    'Comissão',
     'Condição de pagamento',
     'Itens do pedido (JSON)'
 ];
@@ -123,6 +129,10 @@ function handleRequest(operation, payload) {
             return recordSale(payload);
         case 'sales':
             return listSales(payload);
+        case 'salesMirror':
+            return listSales(payload, true);
+        case 'saveSalesPeriod':
+            return saveSalesPeriod(payload);
         case 'updateSaleTotal':
             return updateSaleTotal(payload);
         case 'deleteSale':
@@ -574,7 +584,7 @@ function recordSale(sale) {
     }
 
     const now = new Date();
-    const commission = Math.round((total + Number.EPSILON) * 5) / 100;
+    const commission = calculateCommission(total, cnpj);
     const row = [
         Utilities.getUuid(),
         sellerKey,
@@ -702,26 +712,133 @@ function getFirebaseAccessToken(properties) {
     return result.access_token;
 }
 
-function listSales(payload) {
+function calculateCommission(total, cnpj) {
+    const digits = String(cnpj || '').replace(/\D/g, '');
+    const percentage = REDUCED_COMMISSION_CNPJS.includes(digits) ? 4 : 5;
+    return Math.round((Number(total) + Number.EPSILON) * percentage) / 100;
+}
+
+function migrateReducedCommissions(sheet) {
+    const properties = PropertiesService.getScriptProperties();
+    if (properties.getProperty(COMMISSION_MIGRATION_PROPERTY) === '1') return;
+    const lock = LockService.getScriptLock();
+    lock.waitLock(10000);
+    try {
+        if (properties.getProperty(COMMISSION_MIGRATION_PROPERTY) === '1') return;
+        const lastRow = sheet.getLastRow();
+        if (lastRow >= 2) {
+            const rows = sheet.getRange(2, 1, lastRow - 1, SALES_HEADERS.length).getValues();
+            rows.forEach((row, index) => {
+                if (!REDUCED_COMMISSION_CNPJS.includes(String(row[2]).replace(/\D/g, ''))) return;
+                const commission = calculateCommission(row[4], row[2]);
+                if (Number(row[5]) !== commission) sheet.getRange(index + 2, 6).setValue(commission);
+            });
+        }
+        properties.setProperty(COMMISSION_MIGRATION_PROPERTY, '1');
+    } finally {
+        lock.releaseLock();
+    }
+}
+
+function shiftSalesMonth(key, offset) {
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(key)) throw new Error('Mês do período inválido.');
+    const parts = key.split('-').map(Number);
+    const date = new Date(Date.UTC(parts[0], parts[1] - 1 + offset, 1));
+    return date.toISOString().slice(0, 7);
+}
+
+function shiftSalesDate(value, days) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new Error('Data do período inválida.');
+    const date = new Date(value + 'T00:00:00Z');
+    if (isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value) {
+        throw new Error('Data do período inválida.');
+    }
+    date.setUTCDate(date.getUTCDate() + days);
+    return date.toISOString().slice(0, 10);
+}
+
+function getSalesPeriodEnds() {
+    const value = PropertiesService.getScriptProperties().getProperty(SALES_PERIOD_ENDS_PROPERTY);
+    if (!value) return {};
+    const ends = JSON.parse(value);
+    if (!ends || typeof ends !== 'object' || Array.isArray(ends)) throw new Error('Configuração dos períodos inválida.');
+    Object.keys(ends).forEach(key => {
+        shiftSalesMonth(key, 0);
+        if (shiftSalesDate(ends[key], 0).slice(0, 7) !== key) throw new Error('Configuração dos períodos inválida.');
+    });
+    return ends;
+}
+
+function salesPeriodRange(key, ends) {
+    const previousKey = shiftSalesMonth(key, -1);
+    return {
+        key: key,
+        startDate: shiftSalesDate(ends[previousKey] || previousKey + '-10', 1),
+        endDate: ends[key] || key + '-10'
+    };
+}
+
+function salesPeriodForDate(date, ends) {
+    const key = date.slice(0, 7);
+    shiftSalesDate(date, 0);
+    return date <= (ends[key] || key + '-10') ? key : shiftSalesMonth(key, 1);
+}
+
+function saveSalesPeriod(payload) {
+    getSessionAdminKey(payload.token);
+    const key = String(payload.periodKey || '');
+    const previousKey = shiftSalesMonth(key, -1);
+    const startDate = String(payload.startDate || '');
+    const endDate = String(payload.endDate || '');
+    const previousEnd = shiftSalesDate(startDate, -1);
+    shiftSalesDate(endDate, 0);
+    if (previousEnd.slice(0, 7) !== previousKey || endDate.slice(0, 7) !== key) {
+        throw new Error('O início deve ser posterior a uma data do mês anterior e o fim deve estar no mês do período.');
+    }
+    const lock = LockService.getScriptLock();
+    lock.waitLock(10000);
+    try {
+        const ends = getSalesPeriodEnds();
+        ends[previousKey] = previousEnd;
+        ends[key] = endDate;
+        PropertiesService.getScriptProperties().setProperty(SALES_PERIOD_ENDS_PROPERTY, JSON.stringify(ends));
+        return salesPeriodRange(key, ends);
+    } finally {
+        lock.releaseLock();
+    }
+}
+
+function listSales(payload, forMirror) {
     const adminKey = getSessionAdminKey(payload.token);
     const filters = payload.filters || {};
-    const startDate = filters.startDate ? new Date(String(filters.startDate) + 'T00:00:00-03:00') : null;
-    const endDate = filters.endDate ? new Date(String(filters.endDate) + 'T00:00:00-03:00') : null;
-    if (endDate) endDate.setUTCDate(endDate.getUTCDate() + 1);
-    const periodStart = filters.periodStart ? new Date(String(filters.periodStart) + 'T00:00:00-03:00') : null;
-    const periodEnd = filters.periodEnd ? new Date(String(filters.periodEnd) + 'T00:00:00-03:00') : null;
-    if (periodEnd) periodEnd.setUTCDate(periodEnd.getUTCDate() + 1);
+    if (forMirror && !filters.periodKey) throw new Error('Selecione um período para gerar o espelho.');
+    const periodEnds = getSalesPeriodEnds();
+    const currentPeriod = salesPeriodForDate(Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'yyyy-MM-dd'), periodEnds);
+    const selectedPeriod = filters.periodKey && filters.periodKey !== 'current' ? String(filters.periodKey) : currentPeriod;
+    const selectedRange = salesPeriodRange(selectedPeriod, periodEnds);
+    const startDate = filters.startDate ? shiftSalesDate(String(filters.startDate), 0) : '';
+    const endDate = filters.endDate ? shiftSalesDate(String(filters.endDate), 0) : '';
+    if (startDate && endDate && startDate > endDate) throw new Error('A data inicial do filtro deve ser anterior ou igual à data final.');
+    const periodStartValue = filters.periodKey ? selectedRange.startDate : filters.periodStart;
+    const periodEndValue = filters.periodKey ? selectedRange.endDate : filters.periodEnd;
+    const periodStart = periodStartValue ? shiftSalesDate(String(periodStartValue), 0) : '';
+    const periodEnd = periodEndValue ? shiftSalesDate(String(periodEndValue), 0) : '';
+    if (periodStart && periodEnd && periodStart > periodEnd) throw new Error('Período inválido.');
     const search = String(filters.search || '').trim();
     const searchDigits = search.replace(/\D/g, '');
     const pageSize = Math.min(Math.max(Number(payload.pageSize) || 10, 1), 100);
     const page = Math.max(Number(payload.page) || 0, 0);
     const sheet = getSalesSheet();
+    migrateReducedCommissions(sheet);
     const lastRow = sheet.getLastRow();
-    if (lastRow < 2) return {
-        saleCount: 0, grossTotal: 0, commissionTotal: 0, sales: [],
-        overall: { saleCount: 0, grossTotal: 0, commissionTotal: 0 },
-        periods: []
-    };
+    if (lastRow < 2) {
+        if (forMirror) return { selectedPeriod: selectedRange, saleCount: 0, grossTotal: 0, sales: [] };
+        return {
+            saleCount: 0, grossTotal: 0, commissionTotal: 0, sales: [],
+            overall: { saleCount: 0, grossTotal: 0, commissionTotal: 0 },
+            periods: [], currentPeriod: salesPeriodRange(currentPeriod, periodEnds), selectedPeriod: selectedRange
+        };
+    }
 
     const rows = sheet.getRange(2, 1, lastRow - 1, SALES_HEADERS.length).getValues();
     rows.forEach((row, index) => { row.rowNumber = index + 2; });
@@ -731,13 +848,12 @@ function listSales(payload) {
     adminRows.forEach(row => {
         const soldAt = row[3] instanceof Date ? row[3] : new Date(row[3]);
         if (isNaN(soldAt.getTime())) throw new Error('Uma venda possui uma data inválida no histórico.');
-        const dateParts = Utilities.formatDate(soldAt, 'America/Sao_Paulo', 'yyyy-MM-dd').split('-').map(Number);
-        const periodDate = new Date(Date.UTC(dateParts[0], dateParts[1] - 1 + (dateParts[2] >= 11 ? 1 : 0), 1));
-        const key = periodDate.getUTCFullYear() + '-' + String(periodDate.getUTCMonth() + 1).padStart(2, '0');
-        if (!periods.has(key)) periods.set(key, { key: key, saleCount: 0, grossTotal: 0, commissionTotal: 0 });
+        const date = Utilities.formatDate(soldAt, 'America/Sao_Paulo', 'yyyy-MM-dd');
+        const key = salesPeriodForDate(date, periodEnds);
+        if (!periods.has(key)) periods.set(key, Object.assign(salesPeriodRange(key, periodEnds), { saleCount: 0, grossTotal: 0, commissionTotal: 0 }));
         const period = periods.get(key);
         const total = Number(row[4] || 0);
-        const commission = Number(row[5] || 0);
+        const commission = calculateCommission(total, row[2]);
         [overall, period].forEach(summary => {
             summary.saleCount += 1;
             summary.grossTotal += total;
@@ -746,10 +862,11 @@ function listSales(payload) {
     });
     const matches = adminRows.filter(row => {
         const soldAt = row[3] instanceof Date ? row[3] : new Date(row[3]);
-        if (startDate && soldAt < startDate) return false;
-        if (endDate && soldAt >= endDate) return false;
-        if (periodStart && soldAt < periodStart) return false;
-        if (periodEnd && soldAt >= periodEnd) return false;
+        const saleDate = Utilities.formatDate(soldAt, 'America/Sao_Paulo', 'yyyy-MM-dd');
+        if (startDate && saleDate < startDate) return false;
+        if (endDate && saleDate > endDate) return false;
+        if (periodStart && saleDate < periodStart) return false;
+        if (periodEnd && saleDate > periodEnd) return false;
         if (search) {
             const matchesCnpj = searchDigits && String(row[2]).replace(/\D/g, '').includes(searchDigits);
             const matchesName = normalizeSearchText(row[8]).includes(normalizeSearchText(search));
@@ -759,16 +876,27 @@ function listSales(payload) {
     }).sort((left, right) => new Date(right[3]).getTime() - new Date(left[3]).getTime());
 
     const grossTotal = matches.reduce((sum, row) => sum + Number(row[4] || 0), 0);
-    const commissionTotal = matches.reduce((sum, row) => sum + Number(row[5] || 0), 0);
-    const pageRows = matches.slice(page * pageSize, (page + 1) * pageSize);
+    const commissionTotal = matches.reduce((sum, row) => sum + calculateCommission(row[4], row[2]), 0);
+    const pageRows = forMirror ? matches : matches.slice(page * pageSize, (page + 1) * pageSize);
     fillMissingCompanyNames(sheet, rows, pageRows);
+    if (forMirror) return {
+        selectedPeriod: selectedRange,
+        saleCount: matches.length,
+        grossTotal: Math.round((grossTotal + Number.EPSILON) * 100) / 100,
+        sales: pageRows.map(row => ({
+            cnpj: String(row[2]),
+            companyName: String(row[8] || ''),
+            soldAt: (row[3] instanceof Date ? row[3] : new Date(row[3])).toISOString(),
+            total: Number(row[4])
+        }))
+    };
     const sales = pageRows.map(row => ({
         id: String(row[0]),
         cnpj: String(row[2]),
         companyName: String(row[8] || ''),
         soldAt: (row[3] instanceof Date ? row[3] : new Date(row[3])).toISOString(),
         total: Number(row[4]),
-        commission: Number(row[5]),
+        commission: calculateCommission(row[4], row[2]),
         paymentCondition: String(row[6] || ''),
         items: parseSaleItems(row[7], row[0])
     }));
@@ -778,6 +906,8 @@ function listSales(payload) {
         commissionTotal: Math.round((commissionTotal + Number.EPSILON) * 100) / 100,
         overall: overall,
         periods: Array.from(periods.values()).sort((left, right) => right.key.localeCompare(left.key)),
+        currentPeriod: salesPeriodRange(currentPeriod, periodEnds),
+        selectedPeriod: selectedRange,
         sales: sales
     };
 }
@@ -884,19 +1014,21 @@ function updateSale(payload) {
         throw new Error('Condição de pagamento inválida.');
     }
 
+    let commission;
     const lock = LockService.getScriptLock();
     lock.waitLock(10000);
     try {
         const sheet = getSalesSheet();
         const rowNumber = findAdminSaleRow(sheet, saleId, adminKey);
-        const commission = Math.round((total + Number.EPSILON) * 5) / 100;
+        const cnpj = sheet.getRange(rowNumber, 3).getValue();
+        commission = calculateCommission(total, cnpj);
         sheet.getRange(rowNumber, 5, 1, 2).setValues([[total, commission]]);
         if (paymentCondition !== null) sheet.getRange(rowNumber, 7).setValue(paymentCondition);
         sheet.getRange(rowNumber, 8).setValue(JSON.stringify(items));
     } finally {
         lock.releaseLock();
     }
-    return { updated: true, total: total, commission: Math.round((total + Number.EPSILON) * 5) / 100 };
+    return { updated: true, total: total, commission: commission };
 }
 
 function updateSaleTotal(payload) {
@@ -913,7 +1045,8 @@ function updateSaleTotal(payload) {
     try {
         const sheet = getSalesSheet();
         const rowNumber = findAdminSaleRow(sheet, saleId, adminKey);
-        const commission = Math.round((total + Number.EPSILON) * 5) / 100;
+        const cnpj = sheet.getRange(rowNumber, 3).getValue();
+        const commission = calculateCommission(total, cnpj);
         sheet.getRange(rowNumber, 5, 1, 2).setValues([[total, commission]]);
     } finally {
         lock.releaseLock();
@@ -986,7 +1119,8 @@ function ensureSalesSheetSchema(sheet) {
         sheet.getRange(1, 1, 1, SALES_HEADERS.length).setValues([SALES_HEADERS]);
     } else {
         const headers = sheet.getRange(1, 1, 1, LEGACY_SALES_HEADERS.length).getDisplayValues()[0];
-        const currentHeadersMatch = SALES_BASE_HEADERS.every((header, index) => headers[index] === header);
+        const currentHeadersMatch = SALES_BASE_HEADERS.every((header, index) =>
+            headers[index] === header || (index === 5 && headers[index] === 'Comissão (5%)'));
         const legacyHeadersMatch = LEGACY_SALES_HEADERS.every((header, index) => headers[index] === header);
 
         if (legacyHeadersMatch) {
