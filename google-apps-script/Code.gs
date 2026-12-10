@@ -129,6 +129,8 @@ function handleRequest(operation, payload) {
             return recordSale(payload);
         case 'sales':
             return listSales(payload);
+        case 'salesMirror':
+            return listSales(payload, true);
         case 'saveSalesPeriod':
             return saveSalesPeriod(payload);
         case 'updateSaleTotal':
@@ -806,9 +808,10 @@ function saveSalesPeriod(payload) {
     }
 }
 
-function listSales(payload) {
+function listSales(payload, forMirror) {
     const adminKey = getSessionAdminKey(payload.token);
     const filters = payload.filters || {};
+    if (forMirror && !filters.periodKey) throw new Error('Selecione um período para gerar o espelho.');
     const periodEnds = getSalesPeriodEnds();
     const currentPeriod = salesPeriodForDate(Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'yyyy-MM-dd'), periodEnds);
     const selectedPeriod = filters.periodKey && filters.periodKey !== 'current' ? String(filters.periodKey) : currentPeriod;
@@ -828,11 +831,14 @@ function listSales(payload) {
     const sheet = getSalesSheet();
     migrateReducedCommissions(sheet);
     const lastRow = sheet.getLastRow();
-    if (lastRow < 2) return {
-        saleCount: 0, grossTotal: 0, commissionTotal: 0, sales: [],
-        overall: { saleCount: 0, grossTotal: 0, commissionTotal: 0 },
-        periods: [], currentPeriod: salesPeriodRange(currentPeriod, periodEnds), selectedPeriod: selectedRange
-    };
+    if (lastRow < 2) {
+        if (forMirror) return { selectedPeriod: selectedRange, saleCount: 0, grossTotal: 0, sales: [] };
+        return {
+            saleCount: 0, grossTotal: 0, commissionTotal: 0, sales: [],
+            overall: { saleCount: 0, grossTotal: 0, commissionTotal: 0 },
+            periods: [], currentPeriod: salesPeriodRange(currentPeriod, periodEnds), selectedPeriod: selectedRange
+        };
+    }
 
     const rows = sheet.getRange(2, 1, lastRow - 1, SALES_HEADERS.length).getValues();
     rows.forEach((row, index) => { row.rowNumber = index + 2; });
@@ -871,8 +877,19 @@ function listSales(payload) {
 
     const grossTotal = matches.reduce((sum, row) => sum + Number(row[4] || 0), 0);
     const commissionTotal = matches.reduce((sum, row) => sum + calculateCommission(row[4], row[2]), 0);
-    const pageRows = matches.slice(page * pageSize, (page + 1) * pageSize);
+    const pageRows = forMirror ? matches : matches.slice(page * pageSize, (page + 1) * pageSize);
     fillMissingCompanyNames(sheet, rows, pageRows);
+    if (forMirror) return {
+        selectedPeriod: selectedRange,
+        saleCount: matches.length,
+        grossTotal: Math.round((grossTotal + Number.EPSILON) * 100) / 100,
+        sales: pageRows.map(row => ({
+            cnpj: String(row[2]),
+            companyName: String(row[8] || ''),
+            soldAt: (row[3] instanceof Date ? row[3] : new Date(row[3])).toISOString(),
+            total: Number(row[4])
+        }))
+    };
     const sales = pageRows.map(row => ({
         id: String(row[0]),
         cnpj: String(row[2]),

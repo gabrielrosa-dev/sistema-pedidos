@@ -78,7 +78,11 @@
                 <p class="admin-message" id="sales-period-message" role="status"></p>
             </section>
 
-            <h2 class="sales-history-title" id="sales-history-period"></h2>
+            <div class="sales-history-heading">
+                <h2 class="sales-history-title" id="sales-history-period"></h2>
+                <button class="admin-secondary-button" id="sales-mirror-button" type="button" disabled>Gerar espelho do histórico</button>
+            </div>
+            <p class="sales-mirror-hint">O espelho inclui todos os pedidos do período com os filtros aplicados. Use Filtrar antes de gerar.</p>
             <form class="admin-filters" id="sales-filter-form">
                 <label>
                     Data inicial

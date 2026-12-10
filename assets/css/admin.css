@@ -39,6 +39,9 @@
 .sales-period-button strong { color: #172554; font-size: 1rem; text-transform: capitalize; }
 .sales-period-button small { color: #64748b; font-size: .74rem; }
 .sales-history-title { margin-top: 20px; }
+.sales-history-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.sales-history-heading .sales-history-title { margin: 0; }
+.sales-mirror-hint { margin: 8px 0 12px; color: #64748b; font-size: .82rem; }
 .admin-filters { display: grid; grid-template-columns: 1fr 1fr minmax(220px, 2fr) auto auto; align-items: end; gap: 12px; margin-bottom: 18px; padding: 17px; border: 1px solid #e0e7f1; border-radius: 14px; background: #fff; box-shadow: 0 8px 24px rgba(15,23,42,.04); }
 .admin-filters label { min-width: 0; }
 .admin-filters input { display: block; margin: 6px 0 0; }

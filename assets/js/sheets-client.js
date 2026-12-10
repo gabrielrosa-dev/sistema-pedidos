@@ -97,6 +97,10 @@
             page,
             pageSize
         }),
+        fetchSalesMirror: filters => request('salesMirror', {
+            token: getToken(),
+            filters
+        }),
         saveSalesPeriod: (periodKey, startDate, endDate) => request('saveSalesPeriod', {
             token: getToken(), periodKey, startDate, endDate
         }),
