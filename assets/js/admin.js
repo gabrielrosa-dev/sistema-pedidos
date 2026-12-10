@@ -139,7 +139,8 @@
             <td>${escapeHtml(sale.companyName || 'Não informada')}</td>
             <td>${escapeHtml(sale.cnpj)}</td>
             <td class="number">${formatMoney(sale.total)}</td>
-        </tr>`).join('') || '<tr><td colspan="4">Nenhum pedido encontrado com esses filtros.</td></tr>';
+            <td class="number">${formatMoney(sale.commission)}</td>
+        </tr>`).join('') || '<tr><td colspan="5">Nenhum pedido encontrado com esses filtros.</td></tr>';
         return `<!DOCTYPE html>
             <html lang="pt-BR">
             <head>
@@ -155,8 +156,8 @@
                     table { width: 100%; border-collapse: collapse; table-layout: fixed; }
                     th, td { padding: 10px 8px; border-bottom: 1px solid #e2e8f0; text-align: left; overflow-wrap: anywhere; }
                     th { background: #f8fafc; color: #64748b; font-size: 11px; text-transform: uppercase; }
-                    th:nth-child(1) { width: 19%; } th:nth-child(2) { width: 39%; }
-                    th:nth-child(3) { width: 23%; } th:nth-child(4) { width: 19%; }
+                    th:nth-child(1) { width: 17%; } th:nth-child(2) { width: 30%; }
+                    th:nth-child(3) { width: 21%; } th:nth-child(4), th:nth-child(5) { width: 16%; }
                     .number { text-align: right; }
                     tfoot td { font-weight: bold; }
                     .note { color: #64748b; font-size: 12px; }
@@ -171,9 +172,9 @@
                     <p class="details">Período: ${escapeHtml(period.range)}<br>
                     Filtros aplicados: ${escapeHtml(filterLabels.join(' | ') || 'Nenhum')}</p>
                     <table>
-                        <thead><tr><th>Data da venda</th><th>Nome</th><th>CNPJ</th><th class="number">Valor da venda</th></tr></thead>
+                        <thead><tr><th>Data da venda</th><th>Nome</th><th>CNPJ</th><th class="number">Valor da venda</th><th class="number">Comissão</th></tr></thead>
                         <tbody>${rows}</tbody>
-                        <tfoot><tr><td colspan="3">Total de ${Number(result.saleCount).toLocaleString('pt-BR')} pedido(s)</td><td class="number">${formatMoney(result.grossTotal)}</td></tr></tfoot>
+                        <tfoot><tr><td colspan="3">Total de ${Number(result.saleCount).toLocaleString('pt-BR')} pedido(s)</td><td class="number">${formatMoney(result.grossTotal)}</td><td class="number">${formatMoney(result.commissionTotal)}</td></tr></tfoot>
                     </table>
                     <p class="note">Pedidos enviados pelo catálogo; este documento não é comprovante de pagamento ou faturamento.</p>
                     <button class="print-button" type="button" onclick="window.print()">Imprimir / Salvar como PDF</button>
@@ -204,7 +205,8 @@
             }
             if (!result || !result.selectedPeriod || !Array.isArray(result.sales)
                 || !Number.isInteger(result.saleCount) || result.saleCount !== result.sales.length
-                || !Number.isFinite(result.grossTotal)) {
+                || !Number.isFinite(result.grossTotal) || !Number.isFinite(result.commissionTotal)
+                || result.sales.some(sale => !Number.isFinite(sale.commission))) {
                 throw new Error('O serviço retornou um histórico incompleto. Atualize e publique o Apps Script.');
             }
             if (mirrorWindow.closed) {

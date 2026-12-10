@@ -212,13 +212,14 @@ test('dashboard summaries use filtered period totals returned by the server', as
     assert.equal(context.appliedSalesFilters.periodKey, '2026-12');
 });
 
-test('history mirror returns all matching sales for the authenticated seller without commissions or item details', () => {
+test('history mirror returns filtered sales with each commission and total for the authenticated seller', () => {
     const rows = Array.from({ length: 130 }, (_, index) => {
         const row = sale(`sale-${index}`, 'gabriel', '2026-12-09T12:00:00Z', 100);
         row[7] = 'not needed';
         row[8] = index < 120 ? 'Cliente escolhido' : 'Outro cliente';
         return row;
     });
+    rows[0][2] = '66.584.034/0001-89';
     rows.push(sale('other-seller', 'vanderson', '2026-12-09T12:00:00Z', 500));
     rows.push(sale('other-period', 'gabriel', '2026-12-11T12:00:00Z', 500));
     const server = createServer(rows);
@@ -231,16 +232,23 @@ test('history mirror returns all matching sales for the authenticated seller wit
     assert.equal(result.saleCount, 120);
     assert.equal(result.sales.length, 120);
     assert.equal(result.grossTotal, 12000);
-    assert.deepEqual(Object.keys(result.sales[0]).sort(), ['cnpj', 'companyName', 'soldAt', 'total']);
-    assert.equal('commissionTotal' in result, false);
+    assert.deepEqual(Object.keys(result.sales[0]).sort(), ['cnpj', 'commission', 'companyName', 'soldAt', 'total']);
+    assert.equal(result.sales[0].commission, 4);
+    assert.equal(result.sales[1].commission, 5);
+    assert.equal(result.commissionTotal, 599);
     assert.throws(() => server.handleRequest('salesMirror', { filters }), /Sessão inválida/);
     assert.throws(() => server.handleRequest('salesMirror', { token: 'gabriel' }), /Selecione um período/);
     const empty = createServer([]).handleRequest('salesMirror', { token: 'gabriel', filters });
     assert.equal(empty.sales.length, 0);
     assert.equal(empty.grossTotal, 0);
+    assert.equal(empty.commissionTotal, 0);
+    const noMatches = server.handleRequest('salesMirror', {
+        token: 'gabriel', filters: { periodKey: '2026-12', search: 'Sem correspondência' }
+    });
+    assert.equal(noMatches.commissionTotal, 0);
 });
 
-test('history mirror renders escaped filtered sales without commission and supports printing', () => {
+test('history mirror renders commissions, totals and escaped filtered sales for printing', () => {
     const source = fs.readFileSync(path.join(root, 'assets', 'js', 'admin.js'), 'utf8');
     const formatStart = source.indexOf('    function formatMoney(');
     const formatEnd = source.indexOf('    function renderSalesPeriods(', formatStart);
@@ -252,8 +260,8 @@ test('history mirror renders escaped filtered sales without commission and suppo
     vm.runInContext(source.slice(formatStart, formatEnd) + source.slice(htmlStart, htmlEnd), context);
     const html = context.buildSalesMirrorHtml({
         selectedPeriod: { key: '2026-12', startDate: '2026-11-11', endDate: '2026-12-09' },
-        saleCount: 1, grossTotal: 350,
-        sales: [{ soldAt: '2026-12-09T12:00:00Z', companyName: '<Cliente>', cnpj: '12<&', total: 350 }]
+        saleCount: 1, grossTotal: 350, commissionTotal: 14,
+        sales: [{ soldAt: '2026-12-09T12:00:00Z', companyName: '<Cliente>', cnpj: '12<&', total: 350, commission: 14 }]
     }, { startDate: '2026-12-01', endDate: '', search: '<teste>' });
     assert.match(html, /11\/11\/2026 a 09\/12\/2026/);
     assert.match(html, /Data inicial: 01\/12\/2026/);
@@ -262,7 +270,8 @@ test('history mirror renders escaped filtered sales without commission and suppo
     assert.match(html, /&lt;teste&gt;/);
     assert.match(html, /350,00/);
     assert.match(html, /window\.print\(\)/);
-    assert.doesNotMatch(html, /comiss[aã]o/i);
+    assert.match(html, /<th class="number">Comissão<\/th>/);
+    assert.equal((html.match(/14,00/g) || []).length, 2);
 });
 
 test('history mirror opens immediately and uses the applied filters throughout the request', async () => {
@@ -298,7 +307,7 @@ test('history mirror opens immediately and uses the applied filters throughout t
     const pending = context.openSalesMirror();
     assert.equal(popup.document.body.textContent, 'Carregando o histórico de pedidos...');
     context.appliedSalesFilters.search = 'Alteração posterior';
-    resolveRequest({ selectedPeriod: { key: '2026-12' }, sales: [], saleCount: 0, grossTotal: 0 });
+    resolveRequest({ selectedPeriod: { key: '2026-12' }, sales: [], saleCount: 0, grossTotal: 0, commissionTotal: 0 });
     await pending;
     assert.equal(requestedFilters.search, 'Cliente aplicado');
     assert.equal(printedFilters.search, 'Cliente aplicado');
@@ -315,18 +324,26 @@ test('history mirror refuses incomplete data and closes the popup', async () => 
         close() { this.closed = true; }
     };
     let message;
+    let response;
     const context = {
         appliedSalesFilters: { periodKey: '2026-12' },
         salesMirrorPending: false, salesMirrorRequestId: 0, dataMessage: {},
         window: { open: () => popup },
-        sheets: { fetchSalesMirror: async () => ({ selectedPeriod: {}, saleCount: 2, grossTotal: 100, sales: [] }) },
+        sheets: { fetchSalesMirror: async () => response },
         updateSalesMirrorButton() {}, setMessage: (element, text) => { message = text; }
     };
     vm.createContext(context);
     vm.runInContext(source.slice(start, end), context);
-    await context.openSalesMirror();
-    assert.equal(popup.closed, true);
-    assert.match(message, /histórico incompleto/);
+    for (response of [
+        { selectedPeriod: {}, saleCount: 2, grossTotal: 100, commissionTotal: 5, sales: [] },
+        { selectedPeriod: {}, saleCount: 1, grossTotal: 100, sales: [{ commission: 5 }] },
+        { selectedPeriod: {}, saleCount: 1, grossTotal: 100, commissionTotal: 5, sales: [{}] }
+    ]) {
+        popup.closed = false;
+        await context.openSalesMirror();
+        assert.equal(popup.closed, true);
+        assert.match(message, /histórico incompleto/);
+    }
 });
 
 test('reduced CNPJs recalculate both sellers and persisted historical commissions', () => {
