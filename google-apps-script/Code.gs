@@ -832,7 +832,7 @@ function listSales(payload, forMirror) {
     migrateReducedCommissions(sheet);
     const lastRow = sheet.getLastRow();
     if (lastRow < 2) {
-        if (forMirror) return { selectedPeriod: selectedRange, saleCount: 0, grossTotal: 0, sales: [] };
+        if (forMirror) return { selectedPeriod: selectedRange, saleCount: 0, grossTotal: 0, commissionTotal: 0, sales: [] };
         return {
             saleCount: 0, grossTotal: 0, commissionTotal: 0, sales: [],
             overall: { saleCount: 0, grossTotal: 0, commissionTotal: 0 },
@@ -883,11 +883,13 @@ function listSales(payload, forMirror) {
         selectedPeriod: selectedRange,
         saleCount: matches.length,
         grossTotal: Math.round((grossTotal + Number.EPSILON) * 100) / 100,
+        commissionTotal: Math.round((commissionTotal + Number.EPSILON) * 100) / 100,
         sales: pageRows.map(row => ({
             cnpj: String(row[2]),
             companyName: String(row[8] || ''),
             soldAt: (row[3] instanceof Date ? row[3] : new Date(row[3])).toISOString(),
-            total: Number(row[4])
+            total: Number(row[4]),
+            commission: calculateCommission(row[4], row[2])
         }))
     };
     const sales = pageRows.map(row => ({
