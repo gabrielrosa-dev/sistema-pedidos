@@ -17,8 +17,6 @@ function createCarousel() {
     const context = {
         promotionCarouselEl: element(),
         promotionCarouselImageEl: element(),
-        promotionCarouselNameEl: element(),
-        promotionCarouselOriginalEl: element(),
         promotionCarouselPriceEl: element(),
         promotionCarouselQuantityEl: element(),
         promotionCarouselIndex: 0,
@@ -37,13 +35,12 @@ test('banner destaca preço final e mantém a quantidade mínima apenas quando n
     ];
 
     carousel.showPromotionCarouselSlide(items, 0);
-    assert.equal(carousel.promotionCarouselOriginalEl.textContent, 'De R$\u00a020,00');
-    assert.equal(carousel.promotionCarouselPriceEl.textContent, 'Por R$\u00a015,00');
+    assert.equal(carousel.promotionCarouselPriceEl.textContent, 'R$\u00a015,00');
     assert.equal(carousel.promotionCarouselQuantityEl.textContent, 'A partir de 12 unidades');
     assert.match(carousel.promotionCarouselEl['aria-label'], /15,00, A partir de 12 unidades/);
 
     carousel.showPromotionCarouselSlide(items, 1);
-    assert.equal(carousel.promotionCarouselPriceEl.textContent, 'Por R$\u00a099,90');
+    assert.equal(carousel.promotionCarouselPriceEl.textContent, 'R$\u00a099,90');
     assert.equal(carousel.promotionCarouselQuantityEl.textContent, '');
     assert.doesNotMatch(carousel.promotionCarouselEl['aria-label'], /A partir de/);
 });
@@ -54,6 +51,6 @@ test('banner usa o preço final específico do ômega na quantidade promocional'
         product: { id: 306, name: 'Ômega', price: 33.99, promoPrice: 31.99, image: 'omega.jpg' },
         promotion: {}
     }], 0);
-    assert.equal(carousel.promotionCarouselPriceEl.textContent, 'Por R$\u00a031,99');
+    assert.equal(carousel.promotionCarouselPriceEl.textContent, 'R$\u00a031,99');
     assert.equal(carousel.promotionCarouselQuantityEl.textContent, 'A partir de 24 unidades');
 });
