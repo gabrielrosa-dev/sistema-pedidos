@@ -14,7 +14,7 @@ Pedidos que atingirem o mínimo de R$ 300,00 podem selecionar pagamento em até 
 
 ## Promoções no catálogo
 
-Clique no produto em destaque no banner para abrir seus detalhes, escolher as opções e a quantidade e adicioná-lo ao pedido. O botão abaixo do banner exibe todas as promoções do mês e permanece no topo ao rolar a página.
+O banner destaca a imagem, o nome e o preço final promocional por unidade, informando a quantidade mínima quando necessária. Clique no produto para abrir seus detalhes, escolher as opções e a quantidade e adicioná-lo ao pedido. O botão abaixo do banner exibe todas as promoções do mês e permanece no topo ao rolar a página.
 
 ## Importar catálogo em PDF
 
