@@ -161,6 +161,7 @@ const catalogTitleEl = document.getElementById('catalog-title');
 const openPromotionsButtonEl = document.getElementById('open-promotions-button');
 const promotionCarouselEl = document.getElementById('promotion-carousel');
 const promotionCarouselImageEl = document.getElementById('promotion-carousel-image');
+const promotionCarouselNameEl = document.getElementById('promotion-carousel-name');
 const promotionCarouselPriceEl = document.getElementById('promotion-carousel-price');
 const promotionCarouselQuantityEl = document.getElementById('promotion-carousel-quantity');
 const backToCatalogButtonEl = document.getElementById('back-to-catalog-button');
@@ -336,6 +337,7 @@ function showPromotionCarouselSlide(items, index, attempts = 0) {
     const promoQuantity = getPromotionMinimumQuantity(product);
     const promoPrice = getProductPrice(product, promoQuantity);
     const quantityNote = promoQuantity > 1 ? `A partir de ${promoQuantity} unidades` : '';
+    promotionCarouselNameEl.textContent = promotion.name || product.name;
     promotionCarouselEl.setAttribute('aria-label', `${promotion.name || product.name}, ${formatMoney(promoPrice)}${quantityNote ? `, ${quantityNote}` : ''}. Ver detalhes e adicionar ao pedido`);
     promotionCarouselPriceEl.textContent = formatMoney(promoPrice);
     promotionCarouselQuantityEl.textContent = quantityNote;
@@ -352,7 +354,7 @@ function showPromotionCarouselSlide(items, index, attempts = 0) {
 }
 
 function renderPromotionCarousel() {
-    if (!promotionCarouselEl || !promotionCarouselImageEl || !promotionCarouselPriceEl || !promotionCarouselQuantityEl) return;
+    if (!promotionCarouselEl || !promotionCarouselImageEl || !promotionCarouselNameEl || !promotionCarouselPriceEl || !promotionCarouselQuantityEl) return;
 
     window.clearInterval(promotionCarouselTimer);
     const items = getPromotionCarouselItems();

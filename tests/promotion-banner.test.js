@@ -17,6 +17,7 @@ function createCarousel() {
     const context = {
         promotionCarouselEl: element(),
         promotionCarouselImageEl: element(),
+        promotionCarouselNameEl: element(),
         promotionCarouselPriceEl: element(),
         promotionCarouselQuantityEl: element(),
         promotionCarouselIndex: 0,
@@ -31,15 +32,17 @@ test('banner destaca preço final e mantém a quantidade mínima apenas quando n
     const carousel = createCarousel();
     const items = [
         { product: { id: 284, name: 'Pomada', price: 20, promoPrice: 15, image: 'pomada.jpg' }, promotion: {} },
-        { product: { id: 1, name: 'Produto', price: 109.90, promoPrice: 99.90, image: 'produto.jpg' }, promotion: {} }
+        { product: { id: 1, name: 'Produto', price: 109.90, promoPrice: 99.90, image: 'produto.jpg' }, promotion: { name: 'Produto em oferta' } }
     ];
 
     carousel.showPromotionCarouselSlide(items, 0);
+    assert.equal(carousel.promotionCarouselNameEl.textContent, 'Pomada');
     assert.equal(carousel.promotionCarouselPriceEl.textContent, 'R$\u00a015,00');
     assert.equal(carousel.promotionCarouselQuantityEl.textContent, 'A partir de 12 unidades');
     assert.match(carousel.promotionCarouselEl['aria-label'], /15,00, A partir de 12 unidades/);
 
     carousel.showPromotionCarouselSlide(items, 1);
+    assert.equal(carousel.promotionCarouselNameEl.textContent, 'Produto em oferta');
     assert.equal(carousel.promotionCarouselPriceEl.textContent, 'R$\u00a099,90');
     assert.equal(carousel.promotionCarouselQuantityEl.textContent, '');
     assert.doesNotMatch(carousel.promotionCarouselEl['aria-label'], /A partir de/);

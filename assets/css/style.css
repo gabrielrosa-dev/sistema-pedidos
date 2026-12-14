@@ -38,9 +38,11 @@ h1 { margin-bottom: 8px; font-size: clamp(2rem, 5vw, 3.3rem); letter-spacing: -0
 .header-subtitle { margin-bottom: 0; color: var(--header-muted); }
 main { padding-top: 30px; }
 .promotion-banner { margin-top: 20px; padding: 22px 26px; border: 2px solid #f59e0b; border-radius: 16px; background: linear-gradient(110deg, #fff7ed, #fffbeb); box-shadow: 0 10px 24px rgba(180, 83, 9, 0.12); }
+.promotion-banner h2 { margin-bottom: 14px; color: #9a3412; text-align: center; }
 .promotion-carousel { display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); align-items: center; gap: 22px; width: 100%; max-width: 650px; margin: 0 auto; padding: 0; border: 0; border-radius: 14px; background: transparent; text-align: center; cursor: pointer; }
 .promotion-carousel-image { width: 100%; aspect-ratio: 1; padding: 8px; border-radius: 14px; background: #fff; object-fit: contain; }
 .promotion-carousel-copy { min-width: 0; }
+.promotion-carousel-name { display: -webkit-box; overflow: hidden; margin-bottom: 10px; color: #7c2d12; font-size: 0.95rem; font-weight: 800; line-height: 1.3; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 4; }
 .promotion-carousel-price { display: block; color: #b93805; font-size: clamp(1.2rem, 4vw, 2.5rem); font-weight: 900; line-height: 1.15; white-space: nowrap; }
 .promotion-carousel-quantity { display: block; margin-top: 5px; color: #92400e; font-size: 0.8rem; font-weight: 800; }
 .promotion-button-container { position: sticky; top: 0; z-index: 19; margin-top: 12px; }
