@@ -162,7 +162,9 @@ const openPromotionsButtonEl = document.getElementById('open-promotions-button')
 const promotionCarouselEl = document.getElementById('promotion-carousel');
 const promotionCarouselImageEl = document.getElementById('promotion-carousel-image');
 const promotionCarouselNameEl = document.getElementById('promotion-carousel-name');
+const promotionCarouselOriginalEl = document.getElementById('promotion-carousel-original');
 const promotionCarouselPriceEl = document.getElementById('promotion-carousel-price');
+const promotionCarouselQuantityEl = document.getElementById('promotion-carousel-quantity');
 const backToCatalogButtonEl = document.getElementById('back-to-catalog-button');
 let activeCategory = 'todos';
 let activeSort = 'name-asc';
@@ -335,9 +337,12 @@ function showPromotionCarouselSlide(items, index, attempts = 0) {
     promotionCarouselProductId = product.id;
     const promoQuantity = getPromotionMinimumQuantity(product);
     const promoPrice = getProductPrice(product, promoQuantity);
+    const quantityNote = promoQuantity > 1 ? `A partir de ${promoQuantity} unidades` : '';
     promotionCarouselNameEl.textContent = promotion.name || product.name;
-    promotionCarouselEl.setAttribute('aria-label', `Ver detalhes de ${promotion.name || product.name} e adicionar ao pedido`);
-    promotionCarouselPriceEl.textContent = `De ${formatMoney(product.price)} por ${formatMoney(promoPrice)}${promoQuantity > 1 ? ` · a partir de ${promoQuantity} unidades` : ''}`;
+    promotionCarouselEl.setAttribute('aria-label', `${promotion.name || product.name}, de ${formatMoney(product.price)} por ${formatMoney(promoPrice)}${quantityNote ? `, ${quantityNote}` : ''}. Ver detalhes e adicionar ao pedido`);
+    promotionCarouselOriginalEl.textContent = `De ${formatMoney(product.price)}`;
+    promotionCarouselPriceEl.textContent = `Por ${formatMoney(promoPrice)}`;
+    promotionCarouselQuantityEl.textContent = quantityNote;
     promotionCarouselImageEl.alt = promotion.name || product.name;
     promotionCarouselImageEl.hidden = false;
     promotionCarouselImageEl.onerror = () => {
@@ -351,7 +356,7 @@ function showPromotionCarouselSlide(items, index, attempts = 0) {
 }
 
 function renderPromotionCarousel() {
-    if (!promotionCarouselEl || !promotionCarouselImageEl || !promotionCarouselNameEl || !promotionCarouselPriceEl) return;
+    if (!promotionCarouselEl || !promotionCarouselImageEl || !promotionCarouselNameEl || !promotionCarouselOriginalEl || !promotionCarouselPriceEl || !promotionCarouselQuantityEl) return;
 
     window.clearInterval(promotionCarouselTimer);
     const items = getPromotionCarouselItems();
